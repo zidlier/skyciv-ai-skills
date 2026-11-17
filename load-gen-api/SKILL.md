@@ -57,6 +57,7 @@ Each of these has burned a real agent run. The lint in step 2 checks the ones ma
 - **Older outputs have an ASCE / NSCP `windward_wall` entry with no values** (only `dirn`/`surface`). Cause: before Load Generator commit `63f988e` (2026-10-14) the windward result was stored under the wrong key and dropped from the JSON; fixed since, and verified live on 2026-11-10 (`loads.getLoads_asce` re-run: windward returns one value per level plus h). The `loads.getLoads_asce716_seismic` sample still predates the fix. If a live reply still shows it, the normalizer reports it in `wind.notes` — never apply zero; read the windward pressures from `report_link`.
 - **ASCE `along_B` roof `location` repeats `along_L`** (API bug) — take zone edges from h.
 - **Stepped building (podium + tower, setbacks) = one call per tier**, never one call with the overall footprint and total height. Each tier: its own plan dimensions, height from the ground to its roof; its pressures go only on its own walls (from the roof below up) and the exposed part of its roof. Seismic stays a single call. See [Stepped buildings](#stepped-buildings).
+- **Wind pressure acts perpendicular to the surface: positive toward it, negative away.** On a 15° roof the load is normal to the roof plane (an `X` and a `Y` component), not vertical. See [Applying loads, step 2](#applying-loads-to-an-s3d-model).
 - **Windward wall pressure goes on the vertical projected area perpendicular to the wind** (`axes: "global_projected"` / projected `direction`), acting along the wind — not on the face area along its normal. Same thing for a square wall; different for skewed or chamfered faces. See [Applying loads, step 2](#applying-loads-to-an-s3d-model).
 - **`length` is the dimension parallel to the first wind direction**, not "the longer side". Decide which model axis it runs along before calling, and keep that mapping when applying loads back.
 - **Non-building structures (pole, freestanding wall, signboard, rooftop equipment, ASCE ground solar) return `wind_pressure.forces`, not surface `pressures`.** The normalizer turns them into `wind.forces`; apply them per [Applying loads, step 7](#applying-loads-to-an-s3d-model).
@@ -1111,6 +1112,15 @@ Same rules for the API ([`s3d-api`](../s3d-api/SKILL.md): write into `s3d_model`
 
 2. **Turn `p` into a force direction with one rule:** load vector = `p × n_in`, where `n_in` is the unit normal of the face pointing **into** the building (windward wall facing −X: `n_in = +X`; flat roof: `n_in = −Y`; sloped roof: the negated outward normal of that roof plane, i.e. pointing down into the building). This gets every sign right: windward wall `p > 0` pushes downwind, leeward `p < 0` pulls downwind, side walls `p < 0` pull outward, roof `p < 0` lifts.
 
+   **Pressures always act perpendicular to the surface they are applied to**, on its actual (sloped) area — never straight down or along a global axis just because that is easier. **Positive `p` acts toward the surface** (into the building), **negative `p` away from it** (suction). For a sloped roof the normal is tilted by the roof angle θ, so the load has two global components. Example: roof plane rising toward `+X` at θ = 15° (the windward slope for wind along `+X`), outward normal `(−sin θ, cos θ, 0)`, so `n_in = (sin θ, −cos θ, 0) = (0.259, −0.966, 0)`:
+
+   | `p` | Load per unit roof area (`x`, `y`) | Meaning |
+   |---|---|---|
+   | `+0.40 kPa` | `(+0.104, −0.386)` | Pushes onto the roof, normal to it |
+   | `−0.80 kPa` | `(−0.207, +0.773)` | Lifts off the roof, normal to it |
+
+   The leeward slope (falling toward `+X`) has outward normal `(sin θ, cos θ, 0)` and `n_in = (−sin θ, −cos θ, 0)`. Work `n_in` out per roof plane from its geometry (or the plate's nodes); don't reuse one slope's signs for the other.
+
    **Windward walls are the exception: apply them on the vertical projected area perpendicular to the wind.** The load acts along the wind axis (`+X` for wind along `+X`), with magnitude `p` per unit of the wall's area projected onto the vertical plane normal to the wind (width measured across the wind × height). Use the projected S3D option, not the actual face area: `pressures` `axes: "global_projected"`, `area_loads` the projected variant of the wind axis, `distributed_loads` `axes: "global_projected"` with the tributary width measured perpendicular to the wind. For a wall square to the wind this is the same as the face area; it differs for a skewed, chamfered or curved windward face (the force there is `p × A_projected`, not `p × A_face`).
 
 3. **Pick the S3D load object by what the model has:**
@@ -1119,8 +1129,8 @@ Same rules for the API ([`s3d-api`](../s3d-api/SKILL.md): write into `s3d_model`
    |---|---|---|
    | Plates on the faces | `pressures` | One per plate, `axes: "global"`, `x/y/z_mag = p × n_in` components. **Windward wall plates:** `axes: "global_projected"`, `p` on the wind-axis component only (step 2). Avoid `"local"` unless you have checked each plate's normal |
    | Frame only, wall columns | `area_loads` `type: "column_wind_load"` | `nodes` = the wall's 4 corners, `mags` = windward `level_N` values bottom-up with matching `elevations`, `direction` = projected variant of the wind axis (windward load on the vertical projected area, step 2), `column_direction` = vertical edge |
-   | Frame only, roof / single-value walls | `area_loads` `type: "general_one_way"` | `mags` per zone with `intervals` at the zone edges (from h, see per-code zone tables), span `column_direction` along the rafters/purlins, `direction` the axis of `p × n_in` (`Y` for flat roofs) |
-   | Frame only, no area-load support in your path | `distributed_loads` | `w = p × tributary width` on each face column/rafter, `axes: "global"` |
+   | Frame only, roof / single-value walls | `area_loads` `type: "general_one_way"` | `mags` per zone with `intervals` at the zone edges (from h, see per-code zone tables), span `column_direction` along the rafters/purlins, `direction` the axis of `p × n_in` (`Y` for flat roofs). **Sloped roof:** the normal is not a global axis, so add one area load per non-zero component of `p × n_in` (e.g. an `X` load with `mags` × sin θ and a `Y` load with `mags` × −cos θ, signs from `n_in`), both on the actual roof area (not the projected `direction` variants) and in the same load group |
+   | Frame only, no area-load support in your path | `distributed_loads` | `w = p × tributary width` on each face column/rafter, `axes: "global"`, components from `p × n_in` (both `x` and `y` on a sloped rafter; tributary width measured along the slope) |
 
    Wind goes on the **faces only** — never on interior members. A windward value at `level_N` acts from the level below up to that elevation (stepped; using the upper value over the band is conservative).
 
