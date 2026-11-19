@@ -47,6 +47,7 @@ Each of these has burned a real agent run. The lint in step 2 checks the ones ma
 - ✓ **Site data comes from the API, not from you.** Leave `wind_speed_override`, `snow_load_override` and `hourly_wind_pressure_override` out unless the user states the value; never fill them from memory, a code map or an estimate. The lint warns `USER_OVERRIDE` on each one present.
 - ✓ **No `"flat"` roof profile** — send `gable` with `roof_angle: 0`.
 - **Wind only — flat roof = `roof_angle` < 10° for MWFRS, < 7° for components & cladding, on `asce7-10`, `asce7-16`, `asce7-22`, `nscp2015`, `nbcc2015`, `nbcc2020`.** For wind loads, treat such a `gable`, `hip` or `monoslope` roof as flat (flat-roof wind zones and coefficients when reading or applying wind results), but send it as is: keep the user's `roof_profile` and actual `roof_angle`, never rewrite them to `gable`/`0`. Snow and seismic don't use this rule. See [Roof profiles](#roof-profiles-building_dataroof_profile).
+- **EN 1991 / SANS 10160 zones come back without geometry, and the corners differ.** Lay them out from e = min(b, 2h) per direction: corner zones `F` (e/4 × e/10) carry more suction than edge zone `G` between them, so purlins and roof beams near the windward corners get a bigger load than those mid-edge. One uniform or one-way-stepped load over the roof is wrong. See [EN 1991 / SANS 10160 zones](#en-1991--sans-10160-roof-and-wall-zones).
 - ✓ **Open roof profiles (`pitched`, `troughed`, `open-monoslope`) need `enclosure: "open"`** on ASCE, and vice versa.
 - ✓ **AS/NZS 1170 needs `ari` or `sls_and_uls`**; neither = hard fail.
 - ✓ **NBCC:** `eave_height` and `ground_to_top` required — also for seismic-only calls (`wind_parameters: false`), which fail with `"eave_height is not defined"` on the default `api_version` 2.1; `reference_height` ≥ 6 m; never `api_version: 2` (wind times out).
@@ -910,6 +911,35 @@ is the same in all four cases of a θ: internal pressure cancels across opposite
   If that doesn't hold for the orientation you sent, the API used a different one, and the compass
   directions you'd give the loads are wrong.
 
+### EN 1991 / SANS 10160 roof and wall zones
+
+The reply gives each zone's letter and value but **no geometry** (`location` is `null`), so you lay
+the zones out yourself from EN 1991-1-4 §7.2 (SANS 10160-3 uses the same zone scheme). Zones run in
+**both** plan directions: the windward corners (`F`) carry a bigger suction than the windward edge
+between them (`G`), and both more than the interior (`H`, `I`). In the UK sample (monoslope 12°,
+direction `0`) F = −1.31, G = −0.92, H = −0.46 Cpe: a corner purlin sees nearly 3× the interior
+uplift. Lay them out per direction, measured from that direction's windward edge:
+
+- **b** = building dimension **across** the wind, **d** = along the wind, **h** = `ground_to_top`
+  (the reference height the API uses). **e = min(b, 2h)**. b and d swap between `0` and `90`, so
+  recompute e for each direction.
+
+| Roof | Wind | Zones (strip widths measured along the wind from the windward edge unless stated) |
+|---|---|---|
+| Flat (`gable`, `roof_angle: 0`) | any | `F`: the two windward corners, e/4 across the wind × e/10 along. `G`: the windward strip between the two F, e/10 deep. `H`: e/10 to e/2. `I`: beyond e/2 |
+| Duopitch (`gable`) | normal to the ridge | Windward slope: `F` corners e/4 × e/10 at the windward eave, `G` between them, `H` the rest of the slope up to the ridge. Leeward slope: `J` an e/10 strip along the ridge, `I` the rest down to the eave |
+| Duopitch | parallel to the ridge | Each slope: `F` at the windward gable corner, e/4 measured from the eave up the slope × e/10 along the wind; `G` the rest of that e/10 strip up to the ridge; `H` e/10 to e/2; `I` beyond e/2 |
+| Monoslope | `0` / `180` (onto an eave) | `F` corners e/4 × e/10, `G` between them, `H` the rest. No `I`. In the samples `0` matches Table 7.3a θ = 0° (low eave windward), `180` θ = 180° (high eave windward) |
+| Monoslope | `90` (along the slope) | `F_up` at the high-eave corner and `F_low` at the low-eave corner, each e/4 (from that eave) × e/10; `G` between them in the e/10 strip; `H` e/10 to e/2; `I` beyond e/2 |
+| Hip | — | Zones `F`…`N` per Fig. 7.9 — take the layout from the report (`report_link`), don't guess it |
+| Side walls (`A`, `B`, `C`) | any | `A` 0 to e/5, `B` e/5 to e, `C` beyond e (only as many as d reaches: d ≤ e/5 is all `A`) |
+
+Zone edges usually fall between purlin or rafter lines. A member's tributary strip that straddles
+an edge either takes each zone's value over its own share of the strip (exact) or the larger
+magnitude over the whole strip (conservative) — say which in the app. Lay the zones out **again from
+each direction's own windward edge**, including the mirrored directions (`wind.mirror`); the corners
+move with the wind.
+
 ### Errors and warnings
 
 Every response has `status` (`0` = OK, `1` = failed) and `msg` (human-readable text). When `msg` is non-empty, two structured arrays are added next to it:
@@ -1129,8 +1159,9 @@ Same rules for the API ([`s3d-api`](../s3d-api/SKILL.md): write into `s3d_model`
    |---|---|---|
    | Plates on the faces | `pressures` | One per plate, `axes: "global"`, `x/y/z_mag = p × n_in` components. **Windward wall plates:** `axes: "global_projected"`, `p` on the wind-axis component only (step 2). Avoid `"local"` unless you have checked each plate's normal |
    | Frame only, wall columns | `area_loads` `type: "column_wind_load"` | `nodes` = the wall's 4 corners, `mags` = windward `level_N` values bottom-up with matching `elevations`, `direction` = projected variant of the wind axis (windward load on the vertical projected area, step 2), `column_direction` = vertical edge |
-   | Frame only, roof / single-value walls | `area_loads` `type: "general_one_way"` | `mags` per zone with `intervals` at the zone edges (from h, see per-code zone tables), span `column_direction` along the rafters/purlins, `direction` the axis of `p × n_in` (`Y` for flat roofs). **Sloped roof:** the normal is not a global axis, so add one area load per non-zero component of `p × n_in` (e.g. an `X` load with `mags` × sin θ and a `Y` load with `mags` × −cos θ, signs from `n_in`), both on the actual roof area (not the projected `direction` variants) and in the same load group |
+   | Frame only, roof / single-value walls | `area_loads` `type: "general_one_way"` | `mags` per zone with `intervals` at the zone edges (ASCE/AS/NBCC from h, EN/SANS from e; see per-code zone tables), span `column_direction` along the rafters/purlins, `direction` the axis of `p × n_in` (`Y` for flat roofs). **Sloped roof:** the normal is not a global axis, so add one area load per non-zero component of `p × n_in` (e.g. an `X` load with `mags` × sin θ and a `Y` load with `mags` × −cos θ, signs from `n_in`), both on the actual roof area (not the projected `direction` variants) and in the same load group |
    | Frame only, no area-load support in your path | `distributed_loads` | `w = p × tributary width` on each face column/rafter, `axes: "global"`, components from `p × n_in` (both `x` and `y` on a sloped rafter; tributary width measured along the slope) |
+   | Frame only, roof zones that vary **across** the wind too (EN 1991 / SANS `F`/`G` corners, see [zones](#en-1991--sans-10160-roof-and-wall-zones)) | `distributed_loads` on the purlins / roof beams, or one `area_loads` per zone rectangle | A single `general_one_way` with `intervals` only steps along one direction, so it cannot hold F at the corners and G between them. **Purlins:** one load per zone segment along each purlin, `position_A`/`position_B` (% of member length) at the zone edges, `w = p(zone) × tributary width` — e.g. an eave purlin within e/10 gets F over its first and last e/4 and G between. **Area loads:** only where zone edges land on nodes (the `nodes` must exist), otherwise use purlins. Rafters/frames then take the zoned load through the purlins |
 
    Wind goes on the **faces only** — never on interior members. A windward value at `level_N` acts from the level below up to that elevation (stepped; using the upper value over the band is conservative).
 
