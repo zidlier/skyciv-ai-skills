@@ -672,6 +672,24 @@ Response adds:
 
 `governing_direction` is AS 4055 only; `image` is `null` when the report is off. Template: `sample-api/loads.getLoads_as1170_automatic_terrain`.
 
+### Terrain map image (`terrain_image`)
+
+Set `"terrain_image": true` at the top level of `arguments` (without `automatic_terrain`) to render the building-footprint
+terrain map only: your terrain / exposure is kept, the image is the report map image and is returned. `report` defaults to
+`true`. Adds up to ~90 s to the call. No image for AS 4055. Ignored when `automatic_terrain` is `true` (that already returns the image).
+
+```json
+"terrain_detection": { "image": "data:image/png;base64,...", "warnings": [] }
+```
+
+`image` is `null` (with a warning) when detection or rendering fails; the request still succeeds.
+
+The map's sector labels are the *detected* categories, so the report adds a caption under the image saying the calculation uses
+the input terrain categories.
+
+To reuse an image from an earlier call, pass it as `site_analysis.map_image_with_buildings` (data URL or image URL): it is used
+as the report map image (all codes, including `en1991` / `sans10160`). A freshly detected image wins over it.
+
 ### UK/Ireland distance inside town
 
 `en1991` in the United Kingdom or Ireland with Town terrain (`site_data.topography.terrain_category` `III` or `IV`) and
