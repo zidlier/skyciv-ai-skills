@@ -670,7 +670,7 @@ Response adds:
 }
 ```
 
-`governing_direction` is AS 4055 only; `image` is `null` when the report is off. Template: `sample-api/loads.getLoads_as1170_automatic_terrain`.
+`governing_direction` is AS 4055 only; `image` is `null` when the report is off. Templates: `sample-api/loads.getLoads_as1170_automatic_terrain`, `sample-api/loads.getLoads_asce_automatic_terrain`, `sample-api/loads.getLoads_as4055_automatic_terrain`.
 
 ### Terrain map image (`terrain_image`)
 
@@ -983,7 +983,12 @@ Every response has `status` (`0` = OK, `1` = failed) and `msg` (human-readable t
 ```
 
 - `errors` is only filled when `status` is `1`. Fix every entry, then resend.
-- `warnings` do not block the run. `DEFAULT_APPLIED` means a default was used; send the field explicitly if the default is wrong.
+- Applies to every `standalone.loads` function. One entry per `msg` line.
+- `warnings` do not block the run. With `status: 0` every `msg` line is a warning:
+  - `DEFAULT_APPLIED` — a default was used (`default` = value used); send the field explicitly if the default is wrong.
+  - any other `code` — result returned but partly missing/limited; fix like an error. E.g. ASCE 7-22 ground snow not available → snow skipped, `SITE_DATA_UNAVAILABLE` with `field: "site_data.snow_load_override"`.
+- Every entry has a `hint` (suggested fix), except `DEFAULT_APPLIED` (has `default`).
+- Terrain detection warnings (`automatic_terrain`, `terrain_image`, UK/IE town distance) are separate: `data.terrain_detection.warnings`.
 - `field` is the input path when known (may be relative to `site_data` / `building_data`, e.g. `wind_parameters.x` → `building_data.wind_parameters.x`), else `null`.
 
 | `code` | Meaning | Fix |
@@ -1270,9 +1275,9 @@ Example (podium + tower like a 3-storey podium with a 6-storey tower on it; metr
 | Parameter | Description |
 |---|---|
 | `api_version` | Default `2.1`; leave it out. `2` (the previous version) returns the same output as 2.1 for AS/NZS 1170, ASCE 7, NSCP and EN 1991, but NBCC `getLoads` never returns on `2`: it fails with "getLoads timed out" (confirmed against the live API). |
-| `report` | Set `false` to skip report generation and reduce response time. |
+| `report` | Default `false` (`true` when `automatic_terrain` or `terrain_image` is `true`). Set `true` to generate the HTML report (`report_link`); `false` skips it and reduces response time. |
 
-**Getting the viewable report link:** with `report` left at its default (or explicitly `true`), `getLoads`'s response includes a viewable report URL at `data.wind_pressure.report_link` (confirmed directly against the live API — not shown in this skill's own response-structure examples above). Always surface this link in any UI built on this skill, the same way an S3D model link or a Quick Design PDF report link is surfaced — the engineer needs to be able to open and review the underlying wind load calculation, not just consume the numeric outputs. Don't gate it behind an extra click/step; show it as soon as it's available.
+**Getting the viewable report link:** with `report: true` (or `automatic_terrain` / `terrain_image` on and `report` left out), `getLoads`'s response includes a viewable report URL at `data.wind_pressure.report_link` (confirmed directly against the live API — not shown in this skill's own response-structure examples above). Always surface this link in any UI built on this skill, the same way an S3D model link or a Quick Design PDF report link is surfaced — the engineer needs to be able to open and review the underlying wind load calculation, not just consume the numeric outputs. Don't gate it behind an extra click/step; show it as soon as it's available.
 
 ---
 
@@ -1434,6 +1439,8 @@ if omitted; `sls_and_uls` does not: leave out both it and `ari` and the call fai
 | `loads.getLoads_nbcc2015_tall` | `getLoads` | `nbcc2015` | `building` 24 m flat roof — taller-building (not low-building) output: windward per level, leeward, side wall, roof x ≤ H / x > H (local engine run 2026-11-10) |
 | `loads.getLoads_nzs1170_seismic_bothdir` | `getLoads` | `as1170` | `building` — NZS 1170.5 seismic, both directions |
 | `loads.getLoads_as1170_automatic_terrain` | `getLoads` | `as1170` | `building` — `automatic_terrain: true` (output: local engine run 2026-11-10) |
+| `loads.getLoads_asce_automatic_terrain` | `getLoads` | `asce7-16` | `building` — `automatic_terrain: true` (input only, no output yet) |
+| `loads.getLoads_as4055_automatic_terrain` | `getLoads` | `as4055` | `building` — `automatic_terrain: true`, governing direction sets terrain + shielding (input only, no output yet) |
 | `loads.getLoads_as4055` | `getLoads` | `as4055` | `building` — AS 4055 residential: wind class + general roof/wall/uplift/racking pressures, no per-face loads (`wind.summary`) |
 | `loads.getLoads_en1991_uk` | `getLoads` | `en1991` | `building` — UK terrain/topography params |
 | `loads.getLoads_en1991_germany` | `getLoads` | `en1991` | `building` — Germany terrain/topography params |
