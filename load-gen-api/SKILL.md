@@ -231,7 +231,7 @@ Defines the location and design code parameters.
 | `terrain_category` | IS 875 / CFE Viento | `1`, `2`, `3`, `4` |
 | `season_month` | EN 1991 | For Belgium, France, UK, Ireland |
 | `distance_inside_town` | EN 1991 (UK/Ireland) | Distance inside town terrain, km. Left out on Town terrain (`III`/`IV`): detected from building footprints for the wind direction (see [UK/Ireland distance inside town](#ukireland-distance-inside-town)); if not detected, `20` (least conservative) with a warning |
-| `distance_from_shore` | EN 1991 (UK/Ireland) | Default `100` m |
+| `distance_from_shore` | EN 1991 (UK/Ireland) | Distance upwind to the shoreline, km. Leave it out: the map gives the distance for every wind direction. A given value applies to `wind_direction` only, the other directions keep the map distance. |
 | `displacement_height` | EN 1991 (UK/Ireland) | Default `0` |
 | `snow_region` | AS/NZS 1170 | AU: `AN`, `AC`, `AS`, `AT` — NZ: `N1`–`N5` |
 | `snow_terrain_class` | AS/NZS 1170 | `1`, `2`, `3` |
@@ -1428,7 +1428,6 @@ if omitted; `sls_and_uls` does not: leave out both it and `ari` and the call fai
         "season_month": "Long-term",
         "terrain_category": "III",
         "distance_inside_town": 20,
-        "distance_from_shore": 100,
         "displacement_height": 0,
         "topo_image": false
       }
