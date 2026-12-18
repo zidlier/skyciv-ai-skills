@@ -13,6 +13,7 @@ single-word tweaks). Use the skill folder name in *Skills Affected*, or `repo` f
 
 | Date | Change Summary | Skills Affected | Details |
 |---|---|---|---|
+| 2026-12-18 | Start from the UI's Generate API File | `load-gen-api` | Agent Workflow step 1: when the user has the model in the Load Generator UI or asks how its inputs map to the API JSON, suggest File → Generate API File (paid account) as the start; the download is the `functions` array, to wrap with `auth`. |
 | 2026-12-15 | EN 1991 UK/Ireland `distance_from_shore` per wind direction | `load-gen-api` | Unit corrected to km. Left out, the map distance is used for every wind direction; a given value now wins for the selected `wind_direction` only (before, the map value replaced it). Removed the `100` from the UK example. |
 | 2026-12-15 | Floor elevations explained | `load-gen-api` | `structure_level` row now says why to send one entry per floor: windward pressure is parabolic with height, simplified to a uniform pressure between floor levels. |
 | 2026-12-15 | Out-of-country sites and unsupported structure / units | `load-gen-api` | Two gotchas: a site outside the code's map countries still calculates with user-given `wind_speed_override` / `snow_load_override` / `site_class` + `site_seismic_data`; unsupported structure, load type or units must be reported to the user (non-ASCE codes take metric only). |
